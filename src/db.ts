@@ -11,7 +11,7 @@ export interface SeenWord {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LOOKUP_CACHE_MAX_AGE_DAYS = 180;
+const NO_ENTRY_MAX_AGE_DAYS = 180;
 
 export class WordDatabase {
   private db: Database.Database;
@@ -67,12 +67,13 @@ export class WordDatabase {
   }
 
   /**
-   * A LookupCache backed by the lookup_cache table. Answers older than
-   * maxAgeDays count as missing, so definitions and JLPT tags are refreshed
-   * now and then.
+   * A LookupCache backed by the lookup_cache table. Entries are kept for good:
+   * JLPT levels don't change, and a taught word keeps its own copy of the
+   * definition. A "no entry" answer older than noEntryMaxAgeDays counts as
+   * missing, since the dictionary does add words (new loanwords, slang).
    */
-  lookupCache(maxAgeDays = LOOKUP_CACHE_MAX_AGE_DAYS): LookupCache {
-    const memo = this.lookupCaches.get(maxAgeDays);
+  lookupCache(noEntryMaxAgeDays = NO_ENTRY_MAX_AGE_DAYS): LookupCache {
+    const memo = this.lookupCaches.get(noEntryMaxAgeDays);
     if (memo) return memo;
     const get = this.db.prepare('SELECT result_json, fetched_at FROM lookup_cache WHERE word = ?');
     const set = this.db.prepare(`
@@ -83,8 +84,9 @@ export class WordDatabase {
       get(word: string): DictionaryResult | null | undefined {
         const row = get.get(word) as { result_json: string | null; fetched_at: string } | undefined;
         if (!row) return undefined;
-        if (Date.now() - Date.parse(row.fetched_at) > maxAgeDays * DAY_MS) return undefined;
-        if (row.result_json === null) return null;
+        if (row.result_json === null) {
+          return Date.now() - Date.parse(row.fetched_at) > noEntryMaxAgeDays * DAY_MS ? undefined : null;
+        }
         try {
           return JSON.parse(row.result_json) as DictionaryResult;
         } catch {
@@ -95,7 +97,7 @@ export class WordDatabase {
         set.run(word, result === null ? null : JSON.stringify(result), new Date().toISOString());
       },
     };
-    this.lookupCaches.set(maxAgeDays, cache);
+    this.lookupCaches.set(noEntryMaxAgeDays, cache);
     return cache;
   }
 

@@ -229,14 +229,25 @@ describe('lookup cache', () => {
     assert.equal(raw('SELECT * FROM lookup_cache').length, 1);
   });
 
-  it('treats an answer older than maxAgeDays as missing', () => {
-    db.lookupCache().set('猫', cat);
-    const old = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString();
+  const ageAllRows = (days: number) => {
     const conn = new Database(dbPath);
-    conn.prepare('UPDATE lookup_cache SET fetched_at = ?').run(old);
+    conn.prepare('UPDATE lookup_cache SET fetched_at = ?').run(new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString());
     conn.close();
-    assert.equal(db.lookupCache().get('猫'), undefined, 'default limit is 180 days');
-    assert.deepEqual(db.lookupCache(365).get('猫'), cat);
+  };
+
+  it('keeps an entry however old it is', () => {
+    db.lookupCache().set('猫', cat);
+    ageAllRows(5000);
+    assert.deepEqual(db.lookupCache().get('猫'), cat);
+  });
+
+  it('treats a "no entry" older than noEntryMaxAgeDays as missing', () => {
+    db.lookupCache().set('ぬ', null);
+    ageAllRows(179);
+    assert.equal(db.lookupCache().get('ぬ'), null, 'still fresh at 179 days');
+    ageAllRows(181);
+    assert.equal(db.lookupCache().get('ぬ'), undefined, 'default limit is 180 days');
+    assert.equal(db.lookupCache(365).get('ぬ'), null);
   });
 
   it('adds the table to a database created before it existed', () => {
