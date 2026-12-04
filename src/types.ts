@@ -27,6 +27,11 @@ export interface PublishConfig {
 export interface AppConfig {
   publish?: PublishConfig;
   level: Level;
+  /**
+   * Level to fill the run with when `level` turns up fewer than
+   * max_words_per_run new words. Unset means no fallback.
+   */
+  fallback_level?: Level;
   max_words_per_run: number;
   max_examples_per_word: number;
   min_word_length: number;
@@ -90,6 +95,21 @@ export interface FeedSource {
   type?: 'rss' | 'json';
   /** Required when type is 'json'; describes how to read articles out of the response. */
   json?: JsonFeedMapping;
+  /**
+   * CSS selector for the article body on this feed's scraped pages, tried before
+   * the generic ones. For sites whose first <article> is not the article.
+   */
+  selector?: string;
+  /**
+   * Skip items older than this many days (and undated ones). For sites whose
+   * articles go behind a paywall after a while, or feeds that keep stale items.
+   */
+  max_age_days?: number;
+  /**
+   * Ignore the feed's own article text and always scrape the page. For feeds
+   * whose descriptions are summaries long enough to pass for the article.
+   */
+  always_scrape?: boolean;
 }
 
 export interface SourcesConfig {
@@ -120,6 +140,8 @@ export interface ArticleStub {
   publishedAt: number;
   /** Raw HTML body already present in the feed, if any (avoids a scrape when long enough). */
   inlineText?: string;
+  /** The feed's `selector`, if it has one, for scraping this article. */
+  selector?: string;
 }
 
 export interface CandidateToken {

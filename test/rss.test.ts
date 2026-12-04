@@ -32,6 +32,7 @@ describe('stripHtml', () => {
   it('drops furigana readings and unwraps ruby without adding spaces', () => {
     assert.equal(stripHtml('<ruby>鹿児島県<rt>かごしまけん</rt></ruby>で'), '鹿児島県で');
     assert.equal(stripHtml('<ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>'), '漢字');
+    assert.equal(stripHtml('<ruby>隅田川<rp>(</rp><rt>すみだがわ</rt><rp>)</rp></ruby>は'), '隅田川は', 'and the <rp> fallback parentheses');
   });
 
   it('decodes the common entities', () => {

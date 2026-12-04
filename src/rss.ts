@@ -59,7 +59,7 @@ export async function fetchRssFeedArticles(source: FeedSource): Promise<ArticleC
       archivalText = extractArchivalText(inlineHtml);
     } else {
       // Fetch the actual article page
-      ({ text, archivalText } = await scrapeArticleText(url));
+      ({ text, archivalText } = await scrapeArticleText(url, source.selector));
     }
 
     if (text.trim().length < 50) continue;
@@ -129,8 +129,9 @@ export function stripHtml(html: string): string {
     // Furigana: drop the reading entirely and unwrap <ruby> to '' (not a space),
     // so e.g. <ruby>鹿児島県<rt>かごしまけん</rt></ruby> becomes 鹿児島県, not
     // "鹿児島県かごしまけん" (concatenated) or " 鹿児島県 " (spurious spaces).
-    .replace(/<rt>[\s\S]*?<\/rt>/gi, '')
-    .replace(/<\/?ruby>/gi, '')
+    .replace(/<rt[^>]*>[\s\S]*?<\/rt>/gi, '')
+    .replace(/<rp[^>]*>[\s\S]*?<\/rp>/gi, '')
+    .replace(/<\/?ruby[^>]*>/gi, '')
     .replace(BLOCK_TAG_RE, '\n\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')

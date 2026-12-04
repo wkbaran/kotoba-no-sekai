@@ -180,7 +180,13 @@ async function main(): Promise<void> {
     }
 
     // Exit non-zero so a scheduled run that produced nothing shows up as failed
+    // (unless it wrote a review-only page, which is worth publishing).
     if (result.wordsCollected === 0) {
+      if (result.outputPaths.html) {
+        console.log('\n  No new words this run; wrote a review-only page.');
+        console.log(`  HTML     → ${result.outputPaths.html}\n`);
+        process.exit(0);
+      }
       console.log('\n  No new words this run. Try a different level or add more feeds.\n');
       process.exit(1);
     }

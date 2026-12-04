@@ -82,7 +82,7 @@ export async function fetchJsonFeedArticles(source: FeedSource): Promise<Article
       text = stripHtml(inline);
       archivalText = extractArchivalText(inline);
     } else {
-      ({ text, archivalText } = await scrapeArticleText(url));
+      ({ text, archivalText } = await scrapeArticleText(url, source.selector));
     }
     if (text.trim().length < 50) continue;
 

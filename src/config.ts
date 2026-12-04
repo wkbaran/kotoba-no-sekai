@@ -81,6 +81,9 @@ export function loadConfig(configPath = 'config.yaml'): AppConfig {
   if (!validLevels.includes(config.level)) {
     throw new Error(`Invalid level "${config.level}". Must be one of: ${validLevels.join(', ')}`);
   }
+  if (config.fallback_level != null && !validLevels.includes(config.fallback_level)) {
+    throw new Error(`Invalid fallback_level "${config.fallback_level}". Must be one of: ${validLevels.join(', ')}`);
+  }
 
   return config;
 }

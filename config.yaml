@@ -8,6 +8,11 @@
 #   all          → no level filter (includes words with no JLPT tag)
 level: beginner
 
+# Level to fill the run with when `level` turns up fewer than
+# max_words_per_run new words (same values as level). Remove or comment out
+# to publish short runs instead.
+fallback_level: intermediate
+
 # Maximum number of new words to collect per run.
 max_words_per_run: 3
 

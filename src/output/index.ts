@@ -138,11 +138,13 @@ function monthTable(year: number, month: number, byDay: Map<string, ManifestEntr
     if (!runs.length) { cells.push(`<td class="${iso > newestId.slice(0, 10) ? 'future' : 'none'}"><span class="d">${d}</span></td>`); continue; }
     const [main, ...more] = runs;
     const words = main.words.map(asWord);
-    const label = `${longDate(iso)}: ${words.map(w => `${w.word}${w.definition ? `, ${w.definition}` : ''}`).join('; ')}`;
+    const label = words.length
+      ? `${longDate(iso)}: ${words.map(w => `${w.word}${w.definition ? `, ${w.definition}` : ''}`).join('; ')}`
+      : `${longDate(iso)}: review only`;
     cells.push(`<td class="has${runs.some(r => pageId(r) === newestId) ? ' newest' : ''}">
           <a href="${esc(main.file)}" aria-label="${esc(label)}" title="${esc(words.map(w => `${w.word}  ${w.definition}`).join('\n'))}">
             <span class="d">${d}</span>
-            <span class="ws" lang="ja">${words.map(w => `<span>${esc(w.word)}</span>`).join('')}</span>
+            <span class="ws" lang="ja">${words.length ? words.map(w => `<span>${esc(w.word)}</span>`).join('') : '<span class="rv" lang="en">review</span>'}</span>
             <span class="dots" aria-hidden="true">${words.map(() => '<i></i>').join('')}</span>
           </a>${more.map((r, k) => `<a class="more" href="${esc(r.file)}">run ${k + 2}</a>`).join('')}
         </td>`);
@@ -173,7 +175,9 @@ function buildDaysPage(entries: ManifestEntry[], showCustom: boolean): string {
   }
 
   const newest = sorted[0];
-  const newestWords = newest.words.map(asWord);
+  // A review-only day has no new words to show, so lead with the last day that has some.
+  const latest = sorted.find(e => e.words.length > 0) ?? newest;
+  const newestWords = latest.words.map(asWord);
   const oldest = sorted[sorted.length - 1];
   const totalWords = new Set(sorted.flatMap(e => e.words.map(w => asWord(w).word))).size;
   const dayCount = new Set(sorted.map(e => e.date.slice(0, 10))).size;
@@ -221,6 +225,7 @@ function buildDaysPage(entries: ManifestEntry[], showCustom: boolean): string {
   .month .d { font-weight: 700; }
   .month .ws { display: flex; flex-direction: column; margin-top: .2rem; font-size: .92rem; font-weight: 600; line-height: 1.35; }
   .month .ws span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .month .ws .rv { font-weight: 400; color: var(--muted); }
   .month .dots { display: none; gap: 3px; margin-top: .3rem; flex-wrap: wrap; }
   .month .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--signal); }
   .month .more { display: block; padding: 0 .5rem .3rem; font-size: .72rem; color: var(--sub); }
@@ -234,11 +239,11 @@ function buildDaysPage(entries: ManifestEntry[], showCustom: boolean): string {
 
   const body = `
     <section class="latest" aria-labelledby="latest-h">
-      <h1 class="latest-when" id="latest-h">Newest words, <strong>${esc(longDate(newest.date))}</strong></h1>
+      <h1 class="latest-when" id="latest-h">Newest words, <strong>${esc(longDate(latest.date))}</strong></h1>
       <ul class="latest-words">
-        ${newestWords.map((w, i) => `<li><a href="${esc(newest.file)}#w${i + 1}"><span class="w" lang="ja">${esc(w.word)}</span><span class="m">${esc(w.definition)}</span></a></li>`).join('\n        ')}
+        ${newestWords.map((w, i) => `<li><a href="${esc(latest.file)}#w${i + 1}"><span class="w" lang="ja">${esc(w.word)}</span><span class="m">${esc(w.definition)}</span></a></li>`).join('\n        ')}
       </ul>
-      <a class="start" href="${esc(newest.file)}">Study these words</a>
+      <a class="start" href="${esc(latest.file)}">Study these words</a>
       <p class="tally">${plural(totalWords, 'word')} over ${plural(dayCount, 'day')} since ${esc(longDate(oldest.date))}.</p>
     </section>
     ${months.join('\n')}`;

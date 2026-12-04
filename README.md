@@ -54,9 +54,9 @@ The site's colors come from [*A Dictionary of Color Combinations*](https://en.wi
 
 Once a day the pipeline:
 
-1. **Reads the feeds** in `sources.yaml` (NHK News, NHK Web Easy, Asahi Shimbun and Watanoc by default), shuffled so the words come from different topics.
+1. **Reads the feeds** in `sources.yaml` (NHK Web Easy, YomuJP's graded readers, a children's weekly, Asahi Shimbun, Mainichi, Sankei and ITmedia by default), shuffled so the words come from different topics.
 2. **Finds candidate words** by splitting each article into words with [kuromoji](https://github.com/takuyaa/kuromoji.js), a Japanese morphological analyzer, and keeping nouns, verbs and adjectives.
-3. **Keeps the ones worth learning.** A word must be new to you (tracked in a local SQLite database), have a dictionary entry, match your JLPT level, and appear in a usable example sentence. It takes at most one word per article.
+3. **Keeps the ones worth learning.** A word must be new to you (tracked in a local SQLite database), have a dictionary entry, match your JLPT level, and appear in a usable example sentence. It takes at most one word per article. If your level comes up short, it can fill the run from a second level (`fallback_level`).
 4. **Adds what you need to study it:** furigana for every word in the example sentence, a translation of the sentence, and audio of the word and sentence at three speeds.
 5. **Brings back one earlier word** for review, starting with the oldest words that haven't been reviewed yet.
 6. **Writes the site** and, if configured, uploads it to S3 or R2.

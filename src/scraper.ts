@@ -19,9 +19,10 @@ export interface ScrapedArticle {
 
 /**
  * Fetch an article URL and extract readable body text.
- * Tries common content selectors before falling back to <body>.
+ * Tries `selector` (when given), then common content selectors, before falling
+ * back to <body>.
  */
-export async function scrapeArticleText(url: string): Promise<ScrapedArticle> {
+export async function scrapeArticleText(url: string, selector?: string): Promise<ScrapedArticle> {
   try {
     const res = await fetch(url, {
       headers: {
@@ -37,18 +38,19 @@ export async function scrapeArticleText(url: string): Promise<ScrapedArticle> {
     }
 
     const html = await res.text();
-    return extractText(html);
+    return extractText(html, selector);
   } catch (err) {
     console.warn(`[scraper] Failed to fetch ${url}: ${(err as Error).message}`);
     return { text: '', archivalText: '' };
   }
 }
 
-function extractText(html: string): ScrapedArticle {
+function extractText(html: string, selector?: string): ScrapedArticle {
   const $ = cheerio.load(html);
 
-  // Remove noise elements
-  $('script, style, nav, header, footer, aside, .ad, .advertisement, [class*="nav"], [class*="menu"]').remove();
+  // Remove noise elements, and furigana readings (<rt>, plus the <rp> parentheses
+  // shown by browsers without ruby support) so 隅田川 doesn't become 隅田川(すみだがわ).
+  $('script, style, nav, header, footer, aside, .ad, .advertisement, [class*="nav"], [class*="menu"], rt, rp').remove();
 
   // Try common article content selectors in priority order
   const contentSelectors = [
@@ -63,8 +65,8 @@ function extractText(html: string): ScrapedArticle {
     '#content',
   ];
 
-  for (const selector of contentSelectors) {
-    const el = $(selector).first();
+  for (const sel of selector ? [selector, ...contentSelectors] : contentSelectors) {
+    const el = $(sel).first();
     if (el.length && el.text().trim().length > 100) {
       return {
         text: extractBlockTexts($, el, BLOCK_SELECTOR),
@@ -88,7 +90,7 @@ function extractText(html: string): ScrapedArticle {
  */
 export function extractArchivalText(html: string): string {
   const $ = cheerio.load(html);
-  $('script, style, rt').remove();
+  $('script, style, rt, rp').remove();
   return extractBlockTexts($, $.root(), ARCHIVAL_BLOCK_SELECTOR).slice(0, MAX_ARCHIVAL_LENGTH);
 }
 

@@ -47,6 +47,16 @@ describe('writeIndexOutput: daily runs', () => {
     assert.match(html, /2 words over 1 day since Tuesday, September 1, 2026\./);
   });
 
+  it('leads with the last day that has new words when the newest day is review-only', () => {
+    writeIndexOutput([makeRecord({ word: '猫', definition: 'cat' })], '2026-09-01', web, 'auto', data);
+    writeIndexOutput([], '2026-09-02', web, 'auto', data);
+    const html = read(path.join(web, 'index.html'));
+    assert.match(html, /Newest words, <strong>Tuesday, September 1, 2026<\/strong>/);
+    assert.match(html, /<a class="start" href="digest-2026-09-01\.html">Study these words<\/a>/);
+    assert.match(html, /<td class="has newest">\s*<a href="digest-2026-09-02\.html" aria-label="Wednesday, September 2, 2026: review only"/);
+    assert.match(html, /<span class="rv" lang="en">review<\/span>/);
+  });
+
   it('replaces the entry when the same day is written again', () => {
     writeIndexOutput([makeRecord({ word: '猫' })], '2026-09-01', web, 'auto', data);
     writeIndexOutput([makeRecord({ word: '犬' })], '2026-09-01', web, 'auto', data);

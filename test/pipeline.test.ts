@@ -242,6 +242,51 @@ describe('runPipeline', () => {
     assert.ok(result.wordsCollected > 0);
   });
 
+  describe('fallback_level', () => {
+    // 公園 (park article) is N5; the library article's words are N3. An article stops
+    // being scanned once it yields a primary word, so fallbacks come from other articles.
+    const n3Park = () => ({ 公園: {}, 図書館: { jlpt: ['jlpt-n3'] }, 静か: { jlpt: ['jlpt-n3'] }, 読む: { jlpt: ['jlpt-n3'] }, 勉強: { jlpt: ['jlpt-n3'] } });
+    const parkAndLibrary = () => ({ news: [article('park', 0)], blog: [article('library', 0)] });
+
+    it('fills a short run with words at the fallback level', async () => {
+      serve({ feeds: parkAndLibrary(), pages: {}, jisho: n3Park() });
+      const result = await run(runPipeline({ ...config, level: 'beginner', fallback_level: 'intermediate', max_words_per_run: 2 }, [feedSource('news'), feedSource('blog')], '2026-09-15'));
+      assert.equal(result.wordsCollected, 2);
+      const levels = readJson(config.output.json, 'words-2026-09-15.json').fullRecords.map((r: { jlptLevel: string }) => r.jlptLevel);
+      assert.deepEqual(levels, ['N5', 'N3'], 'primary words first');
+      assert.match(con.log.join('\n'), /filling with 1 "intermediate" word/);
+    });
+
+    it('leaves fallback words unused when the primary level fills the run', async () => {
+      serve({ feeds: parkAndLibrary(), pages: {}, jisho: n3Park() });
+      const result = await run(runPipeline({ ...config, level: 'beginner', fallback_level: 'intermediate', max_words_per_run: 1 }, [feedSource('news'), feedSource('blog')], '2026-09-15'));
+      assert.equal(result.wordsCollected, 1);
+      assert.deepEqual(seenWords(), ['公園']);
+    });
+
+    it('takes no fallback words when fallback_level is unset', async () => {
+      serve({ feeds: parkAndLibrary(), pages: {}, jisho: n3Park() });
+      const result = await run(runPipeline({ ...config, level: 'beginner', max_words_per_run: 2 }, [feedSource('news'), feedSource('blog')], '2026-09-15'));
+      assert.equal(result.wordsCollected, 1);
+    });
+  });
+
+  it('publishes a review-only page when there are no new words but something to review', async () => {
+    const db = new WordDatabase(config.database.path);
+    db.markSeen(makeRecord({ word: '公園', reading: 'こうえん', date: '2026-09-01' }));
+    db.close();
+    serve({ feeds: { news: [article('park')] }, pages: {}, jisho: { 公園: { reading: 'こうえん' } } });
+
+    const result = await run(runPipeline(config, [feedSource('news')], '2026-09-15'));
+    assert.equal(result.wordsCollected, 0);
+    assert.equal(result.outputPaths.html, path.join(config.output.html, 'digest-2026-09-15.html'));
+    const json = readJson(config.output.json, 'words-2026-09-15.json');
+    assert.deepEqual(json.fullRecords, []);
+    assert.equal(json.reviewWord.word, '公園');
+    assert.match(read(result.outputPaths.html), /公園/);
+    assert.deepEqual(runLog().map(r => r.word_count), [0]);
+  });
+
   it('skips articles too short to use, without asking Jisho', async () => {
     serve({ feeds: { news: [{ url: 'http://news.test/tiny', body: inline('短い') }] }, pages: { 'http://news.test/tiny': '<html><body><p>短い</p></body></html>' }, jisho: 'all' });
     const result = await run(runPipeline(config, [feedSource('news')], '2026-09-15'));

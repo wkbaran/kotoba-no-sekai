@@ -13,9 +13,9 @@ const P1 = 'これは最初の段落です。' + 'とても長い文章になっ
 const P2 = 'これは二番目の段落です。' + 'もう少し文章を書いておきます。'.repeat(7);
 const page = (body: string) => `<html><head><title>t</title></head><body>${body}</body></html>`;
 
-async function scrape(html: string) {
+async function scrape(html: string, selector?: string) {
   server = await startServer({ '/a': html });
-  return scrapeArticleText(`${server.url}/a`);
+  return scrapeArticleText(`${server.url}/a`, selector);
 }
 
 describe('scrapeArticleText: choosing the content', () => {
@@ -51,6 +51,19 @@ describe('scrapeArticleText: choosing the content', () => {
       assert.equal(r.text, `${P1}\n\n${P2}`);
     });
   }
+
+  it('tries the feed\'s own selector first', async () => {
+    // A related-posts card is the first <article>; the real body is in .story.
+    const html = page(`<article class="card"><p>${P2}</p></article><div class="story"><p>${P1}</p></div>`);
+    assert.equal((await scrape(html, '.story')).text, P1);
+    await server?.close();
+    assert.equal((await scrape(html)).text, P2, 'without it, the first <article> wins');
+  });
+
+  it('falls back to the generic selectors when the feed\'s selector finds too little', async () => {
+    const r = await scrape(page(`<div class="story"><p>短い</p></div><article><p>${P1}</p></article>`), '.story');
+    assert.equal(r.text, P1);
+  });
 
   it('moves on when a selector matches too little text', async () => {
     const r = await scrape(page(`<article><p>短い</p></article><main><p>${P1}</p><p>${P2}</p></main>`));
@@ -104,10 +117,10 @@ describe('scrapeArticleText: cleaning', () => {
     assert.equal(r.text, `これは 全角の 空白を含む段落です。\n\n${P2}`);
   });
 
-  it('reads furigana as part of the text', async () => {
-    // The scraper does not strip <rt>; only the feed path (stripHtml / extractArchivalText) does.
-    const r = await scrape(page(`<article><p>これは<ruby>漢字<rt>かんじ</rt></ruby>を含む段落です。十分な長さです。</p></article>`));
-    assert.match(r.text, /漢字かんじ/);
+  it('removes furigana readings and their fallback parentheses', async () => {
+    const r = await scrape(page(`<article><p>これは<ruby>漢字<rt>かんじ</rt></ruby>と<ruby>隅田川<rp>(</rp><rt>すみだがわ</rt><rp>)</rp></ruby>を含む段落です。十分な長さです。</p></article>`));
+    assert.match(r.text, /これは漢字と隅田川を含む段落です。/);
+    assert.match(r.archivalText, /これは漢字と隅田川を含む段落です。/);
   });
 });
 

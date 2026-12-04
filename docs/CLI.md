@@ -18,7 +18,7 @@ npm start -- --max 10                 # override the number of words
 
 # Custom runs: one word, listed under Custom instead of Days
 npm start -- --word 食べる             # search every feed for this word
-npm start -- --source "NHK News"       # pick a word from one named source
+npm start -- --source "Asahi Shimbun"  # pick a word from one named source
 npm start -- --url https://...         # pick a word from one article
 
 # Utilities

@@ -7,6 +7,13 @@
 #   enabled: Set to false to temporarily disable without deleting the entry
 #   type:    "rss" (default) or "json"
 #   json:    Required when type is "json" — see the example below.
+#   selector: Optional CSS selector for the article body on scraped pages, tried
+#            before the generic ones (article, main, ...). Use it when a site's
+#            first <article> is a sidebar card rather than the article.
+#   max_age_days: Optional. Skip items older than this (and undated ones), e.g.
+#            for sites whose articles go behind a paywall after a while.
+#   always_scrape: Optional. Ignore the feed's own text and scrape the page, for
+#            feeds whose summaries are long enough to pass for the article.
 #
 # Bootstrap suggestions — uncomment and verify URLs before use:
 #
@@ -58,30 +65,110 @@ feeds:
     name: NHK Web Easy (via NHK Easier)
     enabled: true
 
+  # Asahi's category feeds don't overlap the headlines feed (checked 2026-12-04),
+  # and together add ~120 fresh articles a day. Bodies are scraped.
+  - url: https://www.asahi.com/rss/asahi/national.rdf
+    domain: society
+    name: Asahi Society
+    enabled: true
+
+  - url: https://www.asahi.com/rss/asahi/business.rdf
+    domain: business
+    name: Asahi Business
+    enabled: true
+
+  - url: https://www.asahi.com/rss/asahi/international.rdf
+    domain: international
+    name: Asahi International
+    enabled: true
+
+  - url: https://www.asahi.com/rss/asahi/sports.rdf
+    domain: sports
+    name: Asahi Sports
+    enabled: true
+
+  - url: https://www.asahi.com/rss/asahi/culture.rdf
+    domain: culture
+    name: Asahi Culture
+    enabled: true
+
+  # Breaking news, ~20 items. Some articles are partly paywalled; the free
+  # opening paragraphs are still usable text.
+  - url: https://mainichi.jp/rss/etc/mainichi-flash.rss
+    domain: news
+    name: Mainichi Shimbun
+    enabled: true
+
+  - url: https://assets.wor.jp/rss/rdf/sankei/flash.rdf
+    domain: news
+    name: Sankei Shimbun
+    enabled: true
+
+  # Tech news, ~50 items a day. Heavy on katakana loanwords.
+  - url: https://rss.itmedia.co.jp/rss/2.0/itmedia_all.xml
+    domain: tech
+    name: ITmedia
+    enabled: true
+
+  # YomuJP (日本語多読道場): graded reading for learners on everyday topics, one
+  # feed per JLPT level. New articles are free for about a month, then become
+  # members-only (some feed items still carry the full text, but that's paid
+  # content), so max_age_days keeps to the free window. New articles come only a
+  # few times a month. The first <article> on a page is a related-post card,
+  # hence the selector. The lead paragraph is bare text in a <div> and is
+  # skipped; the rest is in <p>s.
+  - url: https://yomujp.com/category/n5/feed/
+    domain: reading
+    name: YomuJP N5
+    selector: .yomu-no-translate
+    max_age_days: 28
+    enabled: true
+
+  - url: https://yomujp.com/category/n4/feed/
+    domain: reading
+    name: YomuJP N4
+    selector: .yomu-no-translate
+    max_age_days: 28
+    enabled: true
+
+  # 小学生しんぶん (School Compass): a free weekly newspaper for primary school
+  # children, in editions for grades 1-2, 3-4 and 5-6, plus explainer pages. The
+  # feed's descriptions are summaries just over 200 characters, long enough to
+  # pass for the article, hence always_scrape.
+  - url: https://eleschool-compass.com/school-matching/shinbun/rss.xml
+    domain: kids
+    name: 小学生しんぶん
+    always_scrape: true
+    enabled: true
+
+  # NHK's www3 feeds froze on 2026-08-08 when NHK moved to news.web.nhk. They
+  # still return 200 with ~350 items, but nothing new, and the old links
+  # redirect to pages that are deleted (404) or carry only a one-line summary.
+  # The new site's feeds and article bodies need a JWT, so there is no
+  # replacement. Re-enable only if the newest pubDate moves again.
   - url: https://www3.nhk.or.jp/rss/news/cat0.xml
     domain: news
     name: NHK News
-    enabled: true
+    enabled: false
 
   - url: https://www3.nhk.or.jp/rss/news/cat5.xml
     domain: science
     name: NHK Science & Culture
-    enabled: true
+    enabled: false
 
   - url: https://www3.nhk.or.jp/rss/news/cat1.xml
     domain: society
     name: NHK Life & Society
-    enabled: true
+    enabled: false
 
   - url: https://www.asahi.com/rss/asahi/newsheadlines.rdf
     domain: news
     name: Asahi Shimbun
     enabled: true
 
-  # JLPT-level-tagged easy-Japanese web magazine. Updates infrequently (feed's
-  # lastBuildDate lags by months), so under the new date-sorted selection it may
-  # rarely surface — kept enabled since it's free content when it does update.
+  # JLPT-level-tagged easy-Japanese web magazine. Disabled 2026-12-04: the
+  # feed's newest item is from 2016, so it only repeats articles already mined.
   - url: https://watanoc.com/feed
     domain: news
     name: Watanoc
-    enabled: true
+    enabled: false

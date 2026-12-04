@@ -139,7 +139,8 @@ async function processArticle(
   tokenizer: Awaited<ReturnType<typeof getTokenizer>>,
   maxWords = config.max_words_per_run,
   lookup: (word: string) => Promise<DictionaryResult | null> = w => lookupWord(w, config.jisho_delay_ms),
-  attempted: Set<string> = new Set()
+  attempted: Set<string> = new Set(),
+  onFallback?: (record: WordRecord) => void
 ): Promise<WordRecord[]> {
   const candidates = extractCandidates(article.text, tokenizer, config.min_word_length);
   const results: WordRecord[] = [];
@@ -154,7 +155,12 @@ async function processArticle(
     const dictResult = await lookup(candidate.baseForm);
     if (!dictResult) continue;
 
-    if (!levelMatches(dictResult.jlptLevel, config.level)) continue;
+    // A word at fallback_level is handed to onFallback rather than returned, so
+    // the caller can use it only if the run comes up short.
+    const primary = levelMatches(dictResult.jlptLevel, config.level);
+    const fallback = !primary && !!onFallback && !!config.fallback_level
+      && levelMatches(dictResult.jlptLevel, config.fallback_level);
+    if (!primary && !fallback) continue;
 
     if (db.hasSeen(dictResult.word, dictResult.reading)) continue;
 
@@ -182,6 +188,11 @@ async function processArticle(
       date: new Date().toLocaleDateString('en-CA'),
     };
 
+    if (fallback) {
+      onFallback!(record);
+      continue;
+    }
+
     console.log(`[pipeline] ✓ ${record.word}【${record.reading}】 ${record.jlptLevel} (${record.pos})`);
     results.push(record);
   }
@@ -206,6 +217,9 @@ export async function runPipeline(
   const attemptedBaseForms = new Set<string>();
 
   const collectedPairs: { article: ArticleContent; record: WordRecord; feedName: string }[] = [];
+  // Words at fallback_level met along the way, used only if the run comes up
+  // short. Keeping them costs nothing: the lookups happen anyway.
+  const fallbackPairs: typeof collectedPairs = [];
   let cursor = 0;
 
   async function worker(): Promise<void> {
@@ -219,7 +233,9 @@ export async function runPipeline(
       if (text.trim().length < 50) continue;
 
       const article: ArticleContent = { url: stub.url, title: stub.title, domain: stub.domain, text, archivalText };
-      const [record] = await processArticle(article, config, db, tokenizer, 1, jishoLookup, attemptedBaseForms);
+      const [record] = await processArticle(article, config, db, tokenizer, 1, jishoLookup, attemptedBaseForms, fb => {
+        if (fallbackPairs.length < config.max_words_per_run) fallbackPairs.push({ article, record: fb, feedName: stub.feedName });
+      });
       // Re-check the cap here (not just at the top of the loop): other workers may
       // have finished concurrently while this one was scraping/looking up, and
       // without this guard the run could overshoot by up to fetch_concurrency - 1.
@@ -237,12 +253,32 @@ export async function runPipeline(
     Array.from({ length: config.fetch_concurrency }, () => worker())
   );
 
+  if (collectedPairs.length < config.max_words_per_run && fallbackPairs.length > 0) {
+    const fill = fallbackPairs.slice(0, config.max_words_per_run - collectedPairs.length);
+    console.log(`[pipeline] Only ${collectedPairs.length} "${config.level}" word(s); filling with ${fill.length} "${config.fallback_level}" word(s)`);
+    for (const p of fill) {
+      console.log(`[pipeline] ✓ ${p.record.word}【${p.record.reading}】 ${p.record.jlptLevel} (${p.record.pos}) [fallback]`);
+      collectedPairs.push(p);
+    }
+  }
+
   const usedSources = collectedPairs.map(p => p.feedName);
 
   if (collectedPairs.length === 0) {
     console.warn('[pipeline] No new words found. All candidates may already be in the database.');
+    // Still publish the day's review word, so the day isn't blank.
+    const reviewRecord = db.pickReviewWord();
+    if (!reviewRecord) {
+      db.close();
+      return { wordsCollected: 0, outputPaths: { json: '', markdown: '', html: '' } };
+    }
+    console.log(`[pipeline] ↺ Review: ${reviewRecord.word}【${reviewRecord.reading}】 (review-only day)`);
+    console.log('[pipeline] Writing outputs...');
+    const outputPaths = writeRunOutputs([], date, config, 'auto', reviewRecord);
+    db.markReviewed(reviewRecord.word, reviewRecord.reading, date);
+    db.logRun(date, 0, []);
     db.close();
-    return { wordsCollected: 0, outputPaths: { json: '', markdown: '', html: '' } };
+    return { wordsCollected: 0, outputPaths };
   }
 
   // Augment examples by searching all collected articles for each word

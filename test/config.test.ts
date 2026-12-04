@@ -71,6 +71,12 @@ describe('loadConfig', () => {
     assert.throws(() => loadConfig(file), /Invalid level "expert".*beginner, intermediate, advanced, all/);
   });
 
+  it('accepts a valid fallback_level, rejects an invalid one, and leaves it unset by default', () => {
+    assert.equal(loadConfig(write(path.join(tmpDir(), 'c.yaml'), 'fallback_level: intermediate\n')).fallback_level, 'intermediate');
+    assert.equal(loadConfig(write(path.join(tmpDir(), 'c.yaml'), 'level: beginner\n')).fallback_level, undefined);
+    assert.throws(() => loadConfig(write(path.join(tmpDir(), 'c.yaml'), 'fallback_level: n3\n')), /Invalid fallback_level "n3"/);
+  });
+
   for (const level of ['beginner', 'intermediate', 'advanced', 'all']) {
     it(`accepts level ${level}`, () => {
       const file = write(path.join(tmpDir(), 'c.yaml'), `level: ${level}\n`);

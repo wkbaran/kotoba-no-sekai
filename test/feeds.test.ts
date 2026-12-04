@@ -54,11 +54,54 @@ describe('fetchFeedArticles / listFeedItems dispatch', () => {
     assert.deepEqual(stubs.map(s => s.url), ['https://json.example/a']);
   });
 
+  it('tags each stub with the feed\'s selector, and only when it has one', async () => {
+    const base = await setup();
+    assert.deepEqual((await listFeedItems(src({ url: `${base}/rss.xml`, selector: '.story' }))).map(s => s.selector), ['.story']);
+    assert.ok(!('selector' in (await listFeedItems(src({ url: `${base}/rss.xml` })))[0]));
+  });
+
   it('skips an unknown type with a warning', async () => {
     const bad = src({ name: 'Weird', type: 'atom' as never });
     assert.deepEqual(await fetchFeedArticles(bad), []);
     assert.deepEqual(await listFeedItems(bad), []);
     assert.equal(con.warn.filter(w => /unknown feed type "atom", skipping/.test(w)).length, 2);
+  });
+});
+
+describe('listFeedItems: per-feed settings', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const item = (link: string, ageDays: number | null, body = '') => `<item><title>${link}</title><link>${link}</link>${
+    ageDays == null ? '' : `<pubDate>${new Date(Date.now() - ageDays * day).toUTCString()}</pubDate>`}<description><![CDATA[${body}]]></description></item>`;
+  const feed = (...items: string[]) => `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>${items.join('')}</channel></rss>`;
+
+  it('max_age_days skips items older than the limit, and undated ones', async () => {
+    server = await startServer({ '/rss.xml': feed(item('http://x/new', 2), item('http://x/old', 40), item('http://x/undated', null)) });
+    const stubs = await listFeedItems(src({ url: `${server.url}/rss.xml`, max_age_days: 28 }));
+    assert.deepEqual(stubs.map(s => s.url), ['http://x/new']);
+    assert.match(con.log.join('\n'), /F: skipping 2 item\(s\) older than 28 days/);
+  });
+
+  it('keeps every item when max_age_days is unset', async () => {
+    server = await startServer({ '/rss.xml': feed(item('http://x/new', 2), item('http://x/old', 4000), item('http://x/undated', null)) });
+    assert.equal((await listFeedItems(src({ url: `${server.url}/rss.xml` }))).length, 3);
+  });
+
+  it('always_scrape drops the feed\'s own text, so the page is scraped', async () => {
+    server = await startServer({
+      '/rss.xml': base => feed(item(`${base}/a`, 1, LONG)),
+      '/a': PAGE,
+    });
+    const [s] = await listFeedItems(src({ url: `${server.url}/rss.xml`, always_scrape: true }));
+    assert.equal(s.inlineText, undefined);
+    const [a] = await fetchFeedArticles(src({ url: `${server.url}/rss.xml`, always_scrape: true }));
+    assert.match(a.text, /ページから取得した/);
+    assert.ok(server.hits.includes('/a'));
+  });
+
+  it('fetchFeedArticles applies max_age_days too', async () => {
+    server = await startServer({ '/rss.xml': feed(item('http://x/new', 1, LONG), item('http://x/old', 60, LONG)) });
+    const articles = await fetchFeedArticles(src({ url: `${server.url}/rss.xml`, max_age_days: 28 }));
+    assert.deepEqual(articles.map(a => a.url), ['http://x/new']);
   });
 });
 
@@ -84,6 +127,13 @@ describe('resolveArticleText', () => {
     server = await startServer({ '/a': PAGE });
     const r = await resolveArticleText(stub({ url: `${server.url}/a` }));
     assert.match(r.text, /ページから取得した/);
+  });
+
+  it('scrapes with the stub\'s selector', async () => {
+    server = await startServer({ '/a': `<html><body><article><p>${'関連記事のカードの文章です。'.repeat(10)}</p></article><div class="story"><p>${'ページから取得した本文になります。'.repeat(10)}</p></div></body></html>` });
+    const r = await resolveArticleText(stub({ url: `${server.url}/a`, selector: '.story' }));
+    assert.match(r.text, /ページから取得した/);
+    assert.ok(!r.text.includes('関連記事'));
   });
 
   it('returns empty text when the page cannot be fetched', async () => {

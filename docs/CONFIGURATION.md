@@ -7,6 +7,7 @@ Three files control a run: `config.yaml` for behaviour, `sources.yaml` for the f
 | Setting | Default | What it does |
 |---|---|---|
 | `level` | `beginner` | JLPT band: `beginner` (N5 and N4), `intermediate` (N3), `advanced` (N2 and N1), or `all` (including words with no JLPT level) |
+| `fallback_level` | unset | A second band (same values as `level`) used to fill a run that finds fewer than `max_words_per_run` words at `level`. The shipped config sets `intermediate`, since the news feeds run short of new N5/N4 words |
 | `max_words_per_run` | `4` | New words to collect each run. The shipped config uses 3 |
 | `max_examples_per_word` | `2` | Most example sentences to keep per word. A word with fewer is still kept |
 | `min_word_length` | `2` | Shortest word to consider, in characters. Filters out stray particles |
@@ -29,13 +30,15 @@ Each feed has a URL, a domain tag and a name:
 
 ```yaml
 feeds:
-  - url: https://www3.nhk.or.jp/rss/news/cat0.xml
+  - url: https://www.asahi.com/rss/asahi/newsheadlines.rdf
     domain: news
-    name: NHK News
+    name: Asahi Shimbun
     enabled: true
 ```
 
-Set `enabled: false` to turn a feed off without deleting it. The shipped file has NHK News, NHK Science & Culture, NHK Life & Society, NHK Web Easy (via NHK Easier), Asahi Shimbun and Watanoc enabled, with more suggestions commented out.
+Set `enabled: false` to turn a feed off without deleting it. When the feed has no article text of its own, the page is scraped, and the body is found with common selectors (`article`, `main` and so on). If a site's first `<article>` is something else, such as a related-posts card, give the feed a `selector:` with the right CSS selector. Two more per-feed settings: `max_age_days` skips items older than that many days (and undated ones), for sites whose articles go behind a paywall after a while; `always_scrape: true` ignores the feed's own text and scrapes the page, for feeds whose summaries are long enough (over 200 characters) to pass for the article. The shipped file enables NHK Web Easy (via NHK Easier), Asahi Shimbun (headlines plus its society, business, international, sports and culture feeds), Mainichi Shimbun, Sankei Shimbun, ITmedia, YomuJP's N5 and N4 graded readers (only while they are free), and 小学生しんぶん, a weekly paper for children. NHK's own feeds and Watanoc are kept but disabled. NHK's stopped updating on 2026-08-08 when NHK moved to a site whose feeds need a login token; Watanoc's newest item is from 2016.
+
+A day with no new words still gets a page with its review word, and the run exits 0 so it is published. Only a day with nothing at all to show exits 1.
 
 A source can also be a JSON API instead of RSS. Set `type: json` and map the response's fields with a `json` block; the comments at the top of `sources.yaml` show the format.
 
