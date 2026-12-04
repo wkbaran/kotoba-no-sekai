@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchRssFeedArticles, listRssFeedItems, parseDate, shuffle, stripHtml } from '../src/rss';
+import { listRssFeedItems, parseDate, shuffle, stripHtml } from '../src/rss';
+import { fetchFeedArticles } from '../src/feeds';
 import type { FeedSource } from '../src/types';
 import { captureConsole, startServer, type Captured, type TestServer } from './helpers';
 
@@ -107,13 +108,14 @@ const ARTICLE_PAGE = `<html><body><article><p>${'スクレイピングで取得�
 
 const source = (url: string, over: Partial<FeedSource> = {}): FeedSource => ({ url, domain: 'news', name: 'Test Feed', enabled: true, ...over });
 
-describe('fetchRssFeedArticles', () => {
+// fetchFeedArticles reads an RSS feed through listRssFeedItems and resolveArticleText.
+describe('fetchFeedArticles: RSS', () => {
   it('uses inline content-encoded HTML without visiting the article', async () => {
     server = await startServer({
       '/feed.xml': base => rss(item({ title: '見出し', link: `${base}/a`, encoded: LONG })),
       '/a': ARTICLE_PAGE,
     });
-    const [a, ...rest] = await fetchRssFeedArticles(source(`${server.url}/feed.xml`));
+    const [a, ...rest] = await fetchFeedArticles(source(`${server.url}/feed.xml`));
     assert.equal(rest.length, 0);
     assert.equal(a.title, '見出し');
     assert.equal(a.url, `${server.url}/a`);
@@ -126,7 +128,7 @@ describe('fetchRssFeedArticles', () => {
 
   it('falls back to the description when it is long enough', async () => {
     server = await startServer({ '/feed.xml': base => rss(item({ title: 't', link: `${base}/a`, description: LONG })), '/a': ARTICLE_PAGE });
-    const [a] = await fetchRssFeedArticles(source(`${server.url}/feed.xml`));
+    const [a] = await fetchFeedArticles(source(`${server.url}/feed.xml`));
     assert.match(a.text, /フィードに埋め込まれた/);
     assert.ok(!server.hits.includes('/a'));
   });
@@ -134,7 +136,7 @@ describe('fetchRssFeedArticles', () => {
   it('prefers content:encoded over the description', async () => {
     const other = '<p>' + '別の説明文です。'.repeat(40) + '</p>';
     server = await startServer({ '/feed.xml': base => rss(item({ link: `${base}/a`, description: other, encoded: LONG })) });
-    const [a] = await fetchRssFeedArticles(source(`${server.url}/feed.xml`));
+    const [a] = await fetchFeedArticles(source(`${server.url}/feed.xml`));
     assert.match(a.text, /フィードに埋め込まれた/);
     assert.ok(!a.text.includes('別の説明文'));
   });
@@ -144,7 +146,7 @@ describe('fetchRssFeedArticles', () => {
       '/feed.xml': base => rss(item({ title: 't', link: `${base}/a`, description: '短い要約' })),
       '/a': ARTICLE_PAGE,
     });
-    const [a] = await fetchRssFeedArticles(source(`${server.url}/feed.xml`));
+    const [a] = await fetchFeedArticles(source(`${server.url}/feed.xml`));
     assert.match(a.text, /スクレイピングで取得した/);
     assert.ok(server.hits.includes('/a'));
   });
@@ -158,31 +160,31 @@ describe('fetchRssFeedArticles', () => {
       ].join('')),
       '/short': '<html><body><p>短い</p></body></html>',
     });
-    const articles = await fetchRssFeedArticles(source(`${server.url}/feed.xml`));
+    const articles = await fetchFeedArticles(source(`${server.url}/feed.xml`));
     assert.deepEqual(articles.map(a => a.title), ['ok']);
   });
 
   it('defaults a missing title to an empty string', async () => {
     server = await startServer({ '/feed.xml': base => rss(item({ link: `${base}/a`, encoded: LONG })) });
-    const [a] = await fetchRssFeedArticles(source(`${server.url}/feed.xml`));
+    const [a] = await fetchFeedArticles(source(`${server.url}/feed.xml`));
     assert.equal(a.title, '');
   });
 
   it('returns nothing, with a warning, when the feed is unreachable', async () => {
     server = await startServer({});
-    assert.deepEqual(await fetchRssFeedArticles(source(`${server.url}/missing.xml`)), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/missing.xml`)), []);
     assert.match(con.warn.join('\n'), /\[rss\] Failed to fetch Test Feed/);
   });
 
   it('returns nothing, with a warning, when the feed is not XML', async () => {
     server = await startServer({ '/feed.xml': 'this is not xml' });
-    assert.deepEqual(await fetchRssFeedArticles(source(`${server.url}/feed.xml`)), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/feed.xml`)), []);
     assert.match(con.warn.join('\n'), /Failed to fetch/);
   });
 
   it('returns an empty list for an empty feed', async () => {
     server = await startServer({ '/feed.xml': rss('') });
-    assert.deepEqual(await fetchRssFeedArticles(source(`${server.url}/feed.xml`)), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/feed.xml`)), []);
   });
 });
 

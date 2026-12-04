@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchJsonFeedArticles, listJsonFeedItems } from '../src/json-feed';
+import { listJsonFeedItems } from '../src/json-feed';
+import { fetchFeedArticles } from '../src/feeds';
 import type { FeedSource, JsonFeedMapping } from '../src/types';
 import { captureConsole, mockFetch, startServer, textResponse, jsonResponse, type Captured, type TestServer } from './helpers';
 
@@ -20,10 +21,11 @@ const serve = (data: unknown, path = '/feed.json') => startServer({
   '/page': PAGE,
 });
 
-describe('fetchJsonFeedArticles', () => {
+// fetchFeedArticles reads a JSON feed through listJsonFeedItems and resolveArticleText.
+describe('fetchFeedArticles: JSON', () => {
   it('reads items at a nested path with nested field paths', async () => {
     server = await serve({ data: { items: [{ link: { href: 'https://example.com/a' }, meta: { title: '見出し' }, body: LONG_HTML }] } });
-    const articles = await fetchJsonFeedArticles(source(`${server.url}/feed.json`, {
+    const articles = await fetchFeedArticles(source(`${server.url}/feed.json`, {
       itemsPath: 'data.items', urlField: 'link.href', titleField: 'meta.title', contentField: 'body',
     }));
     assert.equal(articles.length, 1);
@@ -37,7 +39,7 @@ describe('fetchJsonFeedArticles', () => {
 
   it('accepts an array at the response root', async () => {
     server = await serve([{ url: 'https://example.com/a', content: LONG_HTML }]);
-    const articles = await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
+    const articles = await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
     assert.equal(articles.length, 1);
     assert.equal(articles[0].title, '', 'no titleField');
   });
@@ -50,12 +52,12 @@ describe('fetchJsonFeedArticles', () => {
       ]), 'application/json'],
       '/page': PAGE,
     });
-    const withContent = await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
+    const withContent = await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
     assert.equal(withContent.length, 2);
     assert.match(withContent[0].text, /ページから取得した/);
     assert.equal(server.hits.filter(h => h === '/page').length, 2);
 
-    const noMapping = await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' }));
+    const noMapping = await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' }));
     assert.equal(noMapping.length, 2);
   });
 
@@ -66,7 +68,7 @@ describe('fetchJsonFeedArticles', () => {
       null, 'text', 7,
       { url: 'https://example.com/ok', content: LONG_HTML },
     ]);
-    const articles = await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
+    const articles = await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
     assert.deepEqual(articles.map(a => a.url), ['https://example.com/ok']);
   });
 
@@ -75,7 +77,7 @@ describe('fetchJsonFeedArticles', () => {
       '/feed.json': base => [200, JSON.stringify([{ url: `${base}/tiny` }]), 'application/json'],
       '/tiny': '<html><body><p>短い</p></body></html>',
     });
-    assert.deepEqual(await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' })), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' })), []);
   });
 
   it('ignores a non-string content field', async () => {
@@ -83,57 +85,57 @@ describe('fetchJsonFeedArticles', () => {
       '/feed.json': base => [200, JSON.stringify([{ url: `${base}/page`, content: { html: LONG_HTML } }]), 'application/json'],
       '/page': PAGE,
     });
-    const [a] = await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
+    const [a] = await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url', contentField: 'content' }));
     assert.match(a.text, /ページから取得した/);
   });
 
   it('warns and returns nothing when the mapping is missing', async () => {
-    assert.deepEqual(await fetchJsonFeedArticles(source('http://unused.test/feed', undefined)), []);
+    assert.deepEqual(await fetchFeedArticles(source('http://unused.test/feed', undefined)), []);
     assert.match(con.warn.join('\n'), /no "json" mapping is configured/);
   });
 
   it('warns and returns nothing on an HTTP error', async () => {
     server = await startServer({ '/feed.json': [503, 'busy'] });
-    assert.deepEqual(await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' })), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' })), []);
     assert.match(con.warn.join('\n'), /HTTP 503/);
   });
 
   it('warns and returns nothing on invalid JSON', async () => {
     server = await startServer({ '/feed.json': '{oops' });
-    assert.deepEqual(await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' })), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' })), []);
     assert.match(con.warn.join('\n'), /Failed to fetch JSON Feed/);
   });
 
   it('warns and returns nothing on a network error', async () => {
     const m = mockFetch(() => { throw new Error('ECONNREFUSED'); });
     try {
-      assert.deepEqual(await fetchJsonFeedArticles(source('http://down.test/feed', { urlField: 'url' })), []);
+      assert.deepEqual(await fetchFeedArticles(source('http://down.test/feed', { urlField: 'url' })), []);
     } finally { m.restore(); }
     assert.match(con.warn.join('\n'), /ECONNREFUSED/);
   });
 
   it('warns and returns nothing when the items path is not an array', async () => {
     server = await serve({ data: { items: 'nope' } });
-    assert.deepEqual(await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { itemsPath: 'data.items', urlField: 'url' })), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/feed.json`, { itemsPath: 'data.items', urlField: 'url' })), []);
     assert.match(con.warn.join('\n'), /expected an array at "data\.items"/);
   });
 
   it('names the response root when there is no items path', async () => {
     server = await serve({ not: 'an array' });
-    await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' }));
+    await fetchFeedArticles(source(`${server.url}/feed.json`, { urlField: 'url' }));
     assert.match(con.warn.join('\n'), /\(response root\)/);
   });
 
   it('warns when the items path does not exist', async () => {
     server = await serve({ other: [] });
-    assert.deepEqual(await fetchJsonFeedArticles(source(`${server.url}/feed.json`, { itemsPath: 'data.items', urlField: 'url' })), []);
+    assert.deepEqual(await fetchFeedArticles(source(`${server.url}/feed.json`, { itemsPath: 'data.items', urlField: 'url' })), []);
     assert.match(con.warn.join('\n'), /expected an array/);
   });
 
   it('requests JSON with an identifying User-Agent', async () => {
     const m = mockFetch(() => jsonResponse([]));
     try {
-      await fetchJsonFeedArticles(source('http://feed.test/x', { urlField: 'url' }));
+      await fetchFeedArticles(source('http://feed.test/x', { urlField: 'url' }));
     } finally { m.restore(); }
     const headers = m.calls[0].init?.headers as Record<string, string>;
     assert.equal(headers.Accept, 'application/json');

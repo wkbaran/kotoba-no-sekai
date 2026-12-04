@@ -1,6 +1,5 @@
-import type { FeedSource, ArticleContent, ArticleStub } from './types.js';
-import { scrapeArticleText, extractArchivalText } from './scraper.js';
-import { stripHtml, parseDate } from './rss.js';
+import type { FeedSource, ArticleStub } from './types.js';
+import { parseDate } from './rss.js';
 
 /** Resolve a dot-notation path (e.g. "data.items") against a JSON value. */
 function getPath(value: unknown, path: string | undefined): unknown {
@@ -52,45 +51,6 @@ async function fetchJsonItems(source: FeedSource): Promise<Record<string, unknow
   }
 
   return items.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
-}
-
-/**
- * Fetch articles from a JSON API endpoint, using the source's `json` mapping to
- * locate the item list and the URL/title/content fields within each item.
- * Falls back to scraping the article page when no inline content field is mapped
- * or the inline content is too short, mirroring fetchRssFeedArticles in rss.ts.
- */
-export async function fetchJsonFeedArticles(source: FeedSource): Promise<ArticleContent[]> {
-  console.log(`[json-feed] Fetching ${source.name} (${source.url})`);
-
-  const items = await fetchJsonItems(source);
-  if (!items) return [];
-  const mapping = source.json!;
-
-  const articles: ArticleContent[] = [];
-
-  for (const record of items) {
-    const url = readStringField(record, mapping.urlField);
-    if (!url) continue;
-
-    const title = mapping.titleField ? readStringField(record, mapping.titleField) : '';
-    const inline = mapping.contentField ? readStringField(record, mapping.contentField) : '';
-
-    let text: string;
-    let archivalText: string;
-    if (inline.length > 200) {
-      text = stripHtml(inline);
-      archivalText = extractArchivalText(inline);
-    } else {
-      ({ text, archivalText } = await scrapeArticleText(url, source.selector));
-    }
-    if (text.trim().length < 50) continue;
-
-    articles.push({ url, title, domain: source.domain, text, archivalText });
-  }
-
-  console.log(`[json-feed] ${source.name}: ${articles.length} articles`);
-  return articles;
 }
 
 /**

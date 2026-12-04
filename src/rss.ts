@@ -1,6 +1,5 @@
 import RSSParser from 'rss-parser';
-import type { FeedSource, ArticleContent, ArticleStub } from './types.js';
-import { scrapeArticleText, extractArchivalText } from './scraper.js';
+import type { FeedSource, ArticleStub } from './types.js';
 
 type FeedItem = {
   title?: string;
@@ -25,56 +24,6 @@ export function shuffle<T>(arr: T[]): T[] {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
-}
-
-/**
- * Fetch all articles from a single feed and return them as ArticleContent.
- * Falls back gracefully: tries contentEncoded → content → description,
- * then optionally fetches the full article page.
- */
-export async function fetchRssFeedArticles(source: FeedSource): Promise<ArticleContent[]> {
-  console.log(`[rss] Fetching ${source.name} (${source.url})`);
-
-  let feed: Awaited<ReturnType<typeof parser.parseURL>>;
-  try {
-    feed = await parser.parseURL(source.url);
-  } catch (err) {
-    console.warn(`[rss] Failed to fetch ${source.name}: ${(err as Error).message}`);
-    return [];
-  }
-
-  const articles: ArticleContent[] = [];
-
-  for (const item of feed.items ?? []) {
-    const url = item.link ?? '';
-    if (!url) continue;
-
-    // Prefer full article HTML embedded in the feed
-    const inlineHtml = item.contentEncoded ?? item.content ?? '';
-    let text = '';
-    let archivalText = '';
-
-    if (inlineHtml.length > 200) {
-      text = stripHtml(inlineHtml);
-      archivalText = extractArchivalText(inlineHtml);
-    } else {
-      // Fetch the actual article page
-      ({ text, archivalText } = await scrapeArticleText(url, source.selector));
-    }
-
-    if (text.trim().length < 50) continue;
-
-    articles.push({
-      url,
-      title: item.title ?? '',
-      domain: source.domain,
-      text,
-      archivalText,
-    });
-  }
-
-  console.log(`[rss] ${source.name}: ${articles.length} articles`);
-  return articles;
 }
 
 /**

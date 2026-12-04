@@ -54,9 +54,8 @@ function listStubs(source: FeedSource): Promise<ArticleStub[]> {
 }
 
 /**
- * Resolve an article stub's full text: use the feed's inline content when long
- * enough, otherwise scrape the article page. Mirrors fetchRssFeedArticles's
- * inline-vs-scrape threshold, just deferred until the stub is actually needed.
+ * Resolve an article stub's full text: use the feed's inline content when it is
+ * over 200 characters, otherwise scrape the article page.
  */
 export async function resolveArticleText(stub: ArticleStub): Promise<ScrapedArticle> {
   if (stub.inlineText && stub.inlineText.length > 200) {
