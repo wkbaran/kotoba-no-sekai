@@ -386,3 +386,49 @@ describe('createSerialLookup', () => {
     }
   });
 });
+
+describe('lookup cache', () => {
+  /** An in-memory LookupCache that records what was stored. */
+  function memoryCache(initial: Record<string, DictionaryModule.DictionaryResult | null> = {}) {
+    const store = new Map(Object.entries(initial));
+    return { store, get: (w: string) => store.get(w), set: (w: string, r: DictionaryModule.DictionaryResult | null) => { store.set(w, r); } };
+  }
+  const cat = { word: '猫', reading: 'ねこ', pos: 'Noun', definition: 'cat', altDefinitions: ['feline'], jlptLevel: 'N5' as const };
+
+  it('answers from the cache without asking Jisho, including a cached "no entry"', async () => {
+    const m = install(() => jisho(entry()));
+    const { lookupWord } = freshDictionary();
+    const cache = memoryCache({ 猫: cat, 無: null });
+    assert.deepEqual(await drive(lookupWord('猫', 0, cache)), cat);
+    assert.equal(await drive(lookupWord('無', 0, cache)), null);
+    assert.equal(m.calls.length, 0);
+  });
+
+  it('stores what Jisho says: an entry, or null for no entry', async () => {
+    install(c => decodeURIComponent(c.url.split('=')[1]) === '猫' ? jisho(entry()) : jisho());
+    const { lookupWord } = freshDictionary();
+    const cache = memoryCache();
+    await drive(lookupWord('猫', 0, cache));
+    await drive(lookupWord('ぬ', 0, cache));
+    assert.deepEqual(cache.store.get('猫'), cat);
+    assert.ok(cache.store.has('ぬ'));
+    assert.equal(cache.store.get('ぬ'), null);
+  });
+
+  it('stores nothing when the lookup failed', async () => {
+    install(() => textResponse('', 502));
+    const { lookupWord } = freshDictionary();
+    const cache = memoryCache();
+    assert.equal(await drive(lookupWord('猫', 0, cache)), null);
+    assert.equal(cache.store.size, 0);
+  });
+
+  it('createSerialLookup answers cached words at once, without queueing', async () => {
+    const m = install(() => jisho(entry({ japanese: [{ word: '犬', reading: 'いぬ' }] })));
+    const { createSerialLookup } = freshDictionary();
+    const lookup = createSerialLookup(0, memoryCache({ 猫: cat }));
+    assert.deepEqual(await lookup('猫'), cat, 'resolves without driving the timers');
+    assert.equal((await drive(lookup('犬')))?.word, '犬');
+    assert.equal(m.calls.length, 1);
+  });
+});

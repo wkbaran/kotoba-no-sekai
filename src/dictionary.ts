@@ -129,15 +129,30 @@ function retryWaitMs(res: Response, attempt: number): number {
 }
 
 /**
+ * Remembered Jisho answers. get returns undefined when the word is not cached,
+ * and null when Jisho had no usable entry for it.
+ */
+export interface LookupCache {
+  get(word: string): DictionaryResult | null | undefined;
+  set(word: string, result: DictionaryResult | null): void;
+}
+
+/**
  * Look up a word on Jisho. Returns null when there is no usable entry or the
  * request failed; throws JishoUnavailableError once too many requests have
- * failed this run, and on every call after that.
+ * failed this run, and on every call after that. With a cache, a cached answer
+ * is returned without a request, and every answer Jisho gives (an entry or "no
+ * entry", never a failure) is stored.
  */
 export async function lookupWord(
   word: string,
-  delayMs: number
+  delayMs: number,
+  cache?: LookupCache
 ): Promise<DictionaryResult | null> {
   if (unavailable) throw unavailable;
+
+  const cached = cache?.get(word);
+  if (cached !== undefined) return cached;
 
   let data: JishoResponse;
   for (let attempt = 0; ; attempt++) {
@@ -178,6 +193,13 @@ export async function lookupWord(
 
   consecutiveFailures = 0;
 
+  const result = parseEntry(data, word);
+  cache?.set(word, result);
+  return result;
+}
+
+/** Pick the best entry from a Jisho response, or null when there is none usable. */
+function parseEntry(data: JishoResponse, word: string): DictionaryResult | null {
   if (!data.data || data.data.length === 0) return null;
 
   // Prefer an exact match over the first result
@@ -220,11 +242,15 @@ function sleep(ms: number): Promise<void> {
  * by lookupWord's throttle, as in the original single-threaded pipeline.
  */
 export function createSerialLookup(
-  delayMs: number
+  delayMs: number,
+  cache?: LookupCache
 ): (word: string) => Promise<DictionaryResult | null> {
   let chain: Promise<unknown> = Promise.resolve();
   return (word: string): Promise<DictionaryResult | null> => {
-    const result = chain.then(() => lookupWord(word, delayMs));
+    // A cached answer needs no request, so it doesn't wait its turn.
+    const cached = cache?.get(word);
+    if (cached !== undefined) return Promise.resolve(cached);
+    const result = chain.then(() => lookupWord(word, delayMs, cache));
     chain = result;
     return result;
   };

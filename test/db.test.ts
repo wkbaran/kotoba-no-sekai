@@ -205,3 +205,48 @@ describe('schema migration', () => {
     assert.doesNotThrow(() => { db = new WordDatabase(dbPath); });
   });
 });
+
+describe('lookup cache', () => {
+  const cat = { word: '猫', reading: 'ねこ', pos: 'Noun', definition: 'cat', altDefinitions: [], jlptLevel: 'N5' as const };
+
+  it('misses a word it has not stored', () => {
+    assert.equal(db.lookupCache().get('猫'), undefined);
+  });
+
+  it('stores an entry and a "no entry", and keeps them across reopening', () => {
+    db.lookupCache().set('猫', cat);
+    db.lookupCache().set('ぬ', null);
+    db.close();
+    db = new WordDatabase(dbPath);
+    assert.deepEqual(db.lookupCache().get('猫'), cat);
+    assert.equal(db.lookupCache().get('ぬ'), null);
+  });
+
+  it('overwrites an older answer', () => {
+    db.lookupCache().set('猫', null);
+    db.lookupCache().set('猫', cat);
+    assert.deepEqual(db.lookupCache().get('猫'), cat);
+    assert.equal(raw('SELECT * FROM lookup_cache').length, 1);
+  });
+
+  it('treats an answer older than maxAgeDays as missing', () => {
+    db.lookupCache().set('猫', cat);
+    const old = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString();
+    const conn = new Database(dbPath);
+    conn.prepare('UPDATE lookup_cache SET fetched_at = ?').run(old);
+    conn.close();
+    assert.equal(db.lookupCache().get('猫'), undefined, 'default limit is 180 days');
+    assert.deepEqual(db.lookupCache(365).get('猫'), cat);
+  });
+
+  it('adds the table to a database created before it existed', () => {
+    db.close();
+    const legacy = path.join(tmpDir(), 'legacy.db');
+    const conn = new Database(legacy);
+    conn.exec('CREATE TABLE seen_words (word TEXT NOT NULL, reading TEXT NOT NULL, example_length INTEGER NOT NULL DEFAULT 0, seen_at TEXT NOT NULL, PRIMARY KEY (word, reading))');
+    conn.close();
+    db = new WordDatabase(legacy);
+    db.lookupCache().set('猫', cat);
+    assert.deepEqual(db.lookupCache().get('猫'), cat);
+  });
+});

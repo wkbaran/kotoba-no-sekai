@@ -138,7 +138,7 @@ async function processArticle(
   db: WordDatabase,
   tokenizer: Awaited<ReturnType<typeof getTokenizer>>,
   maxWords = config.max_words_per_run,
-  lookup: (word: string) => Promise<DictionaryResult | null> = w => lookupWord(w, config.jisho_delay_ms),
+  lookup: (word: string) => Promise<DictionaryResult | null> = w => lookupWord(w, config.jisho_delay_ms, db.lookupCache()),
   attempted: Set<string> = new Set(),
   onFallback?: (record: WordRecord) => void
 ): Promise<WordRecord[]> {
@@ -213,7 +213,7 @@ export async function runPipeline(
   console.log(`[pipeline] Target: ${config.max_words_per_run} words at level "${config.level}"`);
 
   const queue = await buildDiversifiedQueue(feeds);
-  const jishoLookup = createSerialLookup(config.jisho_delay_ms);
+  const jishoLookup = createSerialLookup(config.jisho_delay_ms, db.lookupCache());
   const attemptedBaseForms = new Set<string>();
 
   const collectedPairs: { article: ArticleContent; record: WordRecord; feedName: string }[] = [];
@@ -365,7 +365,7 @@ export async function runWordPipeline(
     const match = candidates.find(c => c.baseForm === targetWord || c.surface === targetWord);
     if (!match) continue;
 
-    const dictResult = await lookupWord(match.baseForm, config.jisho_delay_ms);
+    const dictResult = await lookupWord(match.baseForm, config.jisho_delay_ms, db.lookupCache());
     if (!dictResult) continue;
 
     const examples = findExamples(

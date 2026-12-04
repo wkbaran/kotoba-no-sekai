@@ -229,6 +229,18 @@ describe('runPipeline', () => {
     assert.ok(asked.includes('公園'));
   });
 
+  it('does not ask Jisho again on the next run about words it already looked up', async () => {
+    serve({ feeds: { news: [article('park')] }, pages: {}, jisho: { 公園: { jlpt: ['jlpt-n1'] } } });
+    await run(runPipeline({ ...config, level: 'beginner' }, [feedSource('news')], '2026-09-15'));
+    const first = jishoCalls();
+    assert.ok(first.includes('公園'));
+
+    restoreFetch();
+    serve({ feeds: { news: [article('park')] }, pages: {}, jisho: { 公園: { jlpt: ['jlpt-n1'] } } });
+    await run(runPipeline({ ...config, level: 'beginner' }, [feedSource('news')], '2026-09-16'));
+    assert.deepEqual(jishoCalls(), [], `asked again: ${jishoCalls()}`);
+  });
+
   it('ignores words outside the configured level', async () => {
     config.level = 'beginner';
     serve({ feeds: { news: [article('park')] }, pages: {}, jisho: 'all' });
@@ -453,7 +465,8 @@ describe('runWordPipeline', () => {
       serve({ feeds: feeds(), pages: {}, jisho: 'all' });
       const result = await run(runWordPipeline(target, config, [feedSource('news')], `2026-09-15-${target === '読む' ? 1 : 2}`));
       assert.equal(result.wordsCollected, 1, target);
-      assert.deepEqual(jishoCalls(), ['読む'], 'Jisho is asked about the dictionary form');
+      // The second run gets 読む from the lookup cache.
+      assert.deepEqual(jishoCalls(), target === '読む' ? ['読む'] : [], 'Jisho is asked about the dictionary form');
     }
   });
 
@@ -476,7 +489,7 @@ describe('runWordPipeline', () => {
     serve({ feeds: { news: [article('park', 0), article('parkAgain', 1)] }, pages: {}, jisho: {} });
     const result = await run(runWordPipeline('公園', config, [feedSource('news')], '2026-09-15'));
     assert.equal(result.wordsCollected, 0);
-    assert.equal(jishoCalls().filter(w => w === '公園').length, 2, 'looked up once per article');
+    assert.equal(jishoCalls().filter(w => w === '公園').length, 1, 'asked once; the second article uses the cached "no entry"');
   });
 });
 
