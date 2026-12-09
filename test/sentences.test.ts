@@ -318,6 +318,17 @@ describe('annotateFurigana (real tokenizer)', () => {
     assert.match(ex.glossedHtml, /<mark>フィルム<\/mark>/);
   });
 
+  it('does not use an occurrence just before an ellipsis', () => {
+    const text = '住民「カーテン越しに…\n\n新しいカーテンを買いに行きました。';
+    const exs = findExamples(text, 'カーテン', 'カーテン', 'https://x', tokenizer, '', 2);
+    assert.deepEqual(exs.map(e => e.plain), ['新しいカーテンを買いに行きました。']);
+  });
+
+  it('uses a word with enough tokens before the ellipsis', () => {
+    const [ex] = findExamples('住民「カーテン越しに…', '住民', '住民', 'https://x', tokenizer, '', 1);
+    assert.equal(ex.plain, '住民「カーテン越しに…');
+  });
+
   it('works end to end through findExamples', () => {
     const [ex] = findExamples('私は毎日ご飯を食べるのが好きです。', '食べる', '食べる', 'https://x', tokenizer, '', 1);
     assert.match(ex.glossedHtml, /<mark>/);

@@ -26,6 +26,11 @@ const SKIP_SURFACE = new Set([
   'こと', 'もの', 'ため', 'よう', 'とき', 'ところ', 'わけ',
 ]);
 
+// How many tokens (whitespace not counted) must stand between a word and a
+// following ellipsis. A paywall teaser stops mid-word (ほくほくフィ…), and even a
+// whole word just before the cut has little context; this keeps both out.
+export const ELLIPSIS_GAP = 4;
+
 export type KuromojiTokenizer = {
   tokenize: (text: string) => kuromoji.IpadicFeatures[];
 };
@@ -57,8 +62,34 @@ export function toHiragana(str: string): string {
   );
 }
 
+type Token = kuromoji.IpadicFeatures;
+
+/** An ellipsis: …, ‥ or ⋯ (kuromoji's own token), ... or ．．, or a run of ・・・. */
+function isEllipsis(tokens: Token[], i: number): boolean {
+  const s = tokens[i].surface_form;
+  if (/^(?:[…‥⋯]+|[.．]{2,})$/.test(s)) return true;
+  // A lone ・ separates words (GX・AI); doubled, it is an ellipsis.
+  return s === '・' && (tokens[i - 1]?.surface_form === '・' || tokens[i + 1]?.surface_form === '・');
+}
+
 /**
- * Tokenize Japanese text and return content-word candidates.
+ * For each token, how many tokens lie between it and the next ellipsis
+ * (whitespace not counted), or Infinity when none follows.
+ */
+export function tokensBeforeEllipsis(tokens: Token[]): number[] {
+  const gaps = new Array<number>(tokens.length);
+  let gap = Infinity;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    gaps[i] = gap;
+    if (isEllipsis(tokens, i)) gap = 0;
+    else if (tokens[i].surface_form.trim()) gap++;
+  }
+  return gaps;
+}
+
+/**
+ * Tokenize Japanese text and return content-word candidates. A word closer to a
+ * following ellipsis than ELLIPSIS_GAP tokens is skipped (a later occurrence can still count).
  * Deduped by baseForm so each dictionary entry appears only once per article.
  */
 export function extractCandidates(
@@ -67,10 +98,12 @@ export function extractCandidates(
   minLength: number
 ): CandidateToken[] {
   const tokens = tokenizer.tokenize(text);
+  const gaps = tokensBeforeEllipsis(tokens);
   const seen = new Set<string>();
   const candidates: CandidateToken[] = [];
 
-  for (const token of tokens) {
+  for (const [i, token] of tokens.entries()) {
+    if (gaps[i] < ELLIPSIS_GAP) continue;
     const pos = token.pos;
     if (!INCLUDE_POS.has(pos)) continue;
 

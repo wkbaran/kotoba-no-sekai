@@ -1,5 +1,5 @@
 import type { ExampleSentence } from './types.js';
-import { toHiragana, type KuromojiTokenizer } from './tokenizer.js';
+import { ELLIPSIS_GAP, toHiragana, tokensBeforeEllipsis, type KuromojiTokenizer } from './tokenizer.js';
 
 // Japanese sentence-ending punctuation
 const SENTENCE_END = /(?<=[。！？…])\s*/;
@@ -22,24 +22,31 @@ export function splitSentences(text: string): string[] {
 
 /**
  * Where target occurs in text as whole tokens: the first occurrence that starts
- * and ends on a token boundary, or -1. This keeps フィ from matching inside
- * オフィス or フィギュア. If the tokens don't spell out the text, any occurrence counts.
+ * and ends on a token boundary, at least ELLIPSIS_GAP tokens before any
+ * ellipsis, or -1. This keeps フィ from matching inside オフィス or フィギュア,
+ * and a word from being shown just before a cut. If the tokens don't spell out
+ * the text, any occurrence counts.
  */
 export function findWord(text: string, target: string, tokenizer: KuromojiTokenizer): number {
   if (!target) return -1;
   let first = text.indexOf(target);
   if (first === -1) return -1;
 
-  const boundaries = new Set([0]);
+  const tokens = tokenizer.tokenize(text);
+  const gaps = tokensBeforeEllipsis(tokens);
+  const starts = new Set([0]);
+  const endGap = new Map<number, number>(); // token end offset -> that token's gap
   let offset = 0;
-  for (const token of tokenizer.tokenize(text)) {
+  for (const [i, token] of tokens.entries()) {
     offset += token.surface_form.length;
-    boundaries.add(offset);
+    starts.add(offset);
+    endGap.set(offset, gaps[i]);
   }
   if (offset !== text.length) return first;
 
   for (; first !== -1; first = text.indexOf(target, first + 1)) {
-    if (boundaries.has(first) && boundaries.has(first + target.length)) return first;
+    const gap = endGap.get(first + target.length);
+    if (starts.has(first) && gap !== undefined && gap >= ELLIPSIS_GAP) return first;
   }
   return -1;
 }

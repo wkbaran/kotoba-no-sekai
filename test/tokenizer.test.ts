@@ -1,6 +1,6 @@
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractCandidates, getTokenizer, toHiragana, type KuromojiTokenizer } from '../src/tokenizer';
+import { ELLIPSIS_GAP, extractCandidates, getTokenizer, toHiragana, tokensBeforeEllipsis, type KuromojiTokenizer } from '../src/tokenizer';
 import { cleanupTmpDirs, fakeTokenizer, tmpDir } from './helpers';
 
 type Tok = Parameters<typeof fakeTokenizer>[0] extends Array<infer T> | undefined ? T : never;
@@ -125,6 +125,36 @@ describe('extractCandidates: filters', () => {
 });
 
 // Must run before anything loads the real tokenizer: getTokenizer caches its first success.
+describe('tokensBeforeEllipsis', () => {
+  const gaps = (...surfaces: string[]) => tokensBeforeEllipsis(surfaces.map(s => noun(s)) as never);
+
+  it('counts the tokens between each token and the next ellipsis', () => {
+    assert.deepEqual(gaps('a', 'b', 'c', '…').slice(0, 3), [2, 1, 0]);
+  });
+
+  it('is Infinity with no ellipsis after', () => {
+    assert.deepEqual(gaps('a', 'b'), [Infinity, Infinity]);
+    assert.equal(gaps('…', 'a')[1], Infinity);
+  });
+
+  it('measures to the nearest ellipsis', () => {
+    assert.deepEqual(gaps('a', '…', 'b', 'c', '…').slice(0, 4), [0, 2, 1, 0]);
+  });
+
+  it('does not count whitespace', () => {
+    assert.equal(gaps('a', ' ', '\n', 'b', '…')[0], 1);
+  });
+
+  for (const e of ['…', '……', '‥', '⋯', '...', '．．']) {
+    it(`recognises ${e}`, () => assert.equal(gaps('a', e)[0], 0));
+  }
+
+  it('takes a run of ・ as an ellipsis, but not a lone ・', () => {
+    assert.equal(gaps('a', '・', '・', '・')[0], 0);
+    assert.equal(gaps('a', '・', 'b')[0], Infinity);
+  });
+});
+
 describe('getTokenizer: missing dictionary', () => {
   it('rejects with a clear message, and works once the dictionary can be found', async () => {
     const cwd = process.cwd();
@@ -163,6 +193,26 @@ describe('with the real kuromoji dictionary', () => {
     assert.ok(!bases.includes('本'), 'single-character surface');
     assert.ok(!bases.includes('いる'));
     assert.ok(!bases.includes('ます'));
+  });
+
+  it('skips words closer than ELLIPSIS_GAP (4) tokens to an ellipsis', () => {
+    assert.equal(ELLIPSIS_GAP, 4);
+    // 住民 / 「 / カーテン / 越し / に / …
+    const bases = extractCandidates('住民「カーテン越しに…', tokenizer, 2).map(c => c.baseForm);
+    assert.ok(bases.includes('住民'), 'four tokens before the ellipsis');
+    assert.ok(!bases.includes('カーテン'));
+    assert.ok(!bases.includes('越し'));
+  });
+
+  it('skips a fragment cut off by a paywall', () => {
+    const bases = extractCandidates('北海道銀が入るほくほくフィ…', tokenizer, 2).map(c => c.baseForm);
+    assert.ok(!bases.includes('フィ'));
+    assert.ok(!bases.includes('入る'));
+  });
+
+  it('still offers a word near an ellipsis when it appears elsewhere too', () => {
+    const got = extractCandidates('住民「カーテン越しに…\n\n新しいカーテンを買いに行きました。', tokenizer, 2);
+    assert.ok(got.some(c => c.baseForm === 'カーテン'));
   });
 
   it('does not offer numbers or half-width text', () => {
