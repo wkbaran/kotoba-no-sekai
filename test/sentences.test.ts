@@ -48,6 +48,11 @@ describe('splitSentences', () => {
     assert.deepEqual(splitSentences('あ'.repeat(300) + '。'), []);
   });
 
+  it('treats a line holding only spaces as a blank line', () => {
+    // A ranking number scraped above a headline came out as "4\n \n 住友不動産…".
+    assert.deepEqual(splitSentences('4\n \n 住友不動産の事業が幕開けしました'), ['住友不動産の事業が幕開けしました']);
+  });
+
   it('handles empty input', () => {
     assert.deepEqual(splitSentences(''), []);
     assert.deepEqual(splitSentences('\n\n\n'), []);
@@ -299,6 +304,18 @@ describe('annotateFurigana (real tokenizer)', () => {
     assert.match(html, /<ruby data-reading="まいにち">毎日<rt>まいにち<\/rt><\/ruby>/);
     assert.match(html, /<mark><ruby data-reading="たべる">食べる<rt>たべる<\/rt><\/ruby><\/mark>/);
     assert.match(html, /class="gloss-link"/);
+  });
+
+  it('does not match a word inside a longer word', () => {
+    // フィ, cut from ほくほくフィ…, picked up オフィス and フィギュア as examples.
+    const text = '第1号オフィスビルがほぼ満室状態です。フィギュアスケートのペアの呼び名です。';
+    assert.deepEqual(findExamples(text, 'フィ', 'フィ', 'https://x', tokenizer, '', 3), []);
+  });
+
+  it('marks the whole-word occurrence, not an earlier part of a longer word', () => {
+    const [ex] = findExamples('オフィスで猫とフィルムを見ました、と彼は言いました。', 'フィルム', 'フィルム', 'https://x', tokenizer, '', 1);
+    assert.equal(ex.markedHtml, 'オフィスで猫と<mark>フィルム</mark>を見ました、と彼は言いました。');
+    assert.match(ex.glossedHtml, /<mark>フィルム<\/mark>/);
   });
 
   it('works end to end through findExamples', () => {

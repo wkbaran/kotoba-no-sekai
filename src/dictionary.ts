@@ -1,4 +1,5 @@
 import type { JlptLevel, Level } from './types.js';
+import { toHiragana } from './tokenizer.js';
 
 // ── Jisho API types ──────────────────────────────────────
 
@@ -202,10 +203,15 @@ export async function lookupWord(
 function parseEntry(data: JishoResponse, word: string): DictionaryResult | null {
   if (!data.data || data.data.length === 0) return null;
 
-  // Prefer an exact match over the first result
-  const entry =
-    data.data.find(e => e.japanese.some(j => j.word === word || j.reading === word)) ??
-    data.data[0];
+  // Only an exact match will do. Jisho's search is fuzzy, so its first result
+  // for a fragment is some longer word: フィ (a paywall-cut ほくほくフィナンシャル)
+  // came back as フィルム. Kana are compared without regard to script, so ネコ
+  // still finds 猫【ねこ】.
+  const key = toHiragana(word);
+  const entry = data.data.find(e =>
+    e.japanese.some(j => j.word === word || (j.reading !== undefined && toHiragana(j.reading) === key))
+  );
+  if (!entry) return null;
 
   const jp = entry.japanese[0] ?? {};
   const sense = entry.senses[0];

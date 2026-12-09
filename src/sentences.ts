@@ -9,27 +9,60 @@ const MAX_CLAUSE_LEN = 120;
 
 /** Split Japanese text into sentences, respecting block boundaries. */
 export function splitSentences(text: string): string[] {
-  // First split on paragraph/block boundaries (\n\n) so sentences never
-  // cross block-level HTML element boundaries (e.g. separate <p> tags).
+  // First split on paragraph/block boundaries (a blank line, even one holding
+  // spaces) so sentences never cross block-level HTML element boundaries (e.g.
+  // separate <p> tags, or a ranking number above a headline).
   // Then split each block on Japanese sentence-ending punctuation.
   return text
-    .split(/\n\n+/)
+    .split(/\n\s*\n/)
     .flatMap(para => para.split(SENTENCE_END))
     .map(s => s.trim())
     .filter(s => s.length >= 10 && s.length <= 300);
 }
 
 /**
- * For a long sentence, split on 、 and return the sub-sequence of clauses
- * that contains the target word, expanding outward (before and after) to
- * keep roughly equal context on each side while staying within MAX_CLAUSE_LEN.
+ * Where target occurs in text as whole tokens: the first occurrence that starts
+ * and ends on a token boundary, or -1. This keeps フィ from matching inside
+ * オフィス or フィギュア. If the tokens don't spell out the text, any occurrence counts.
  */
-function extractClause(sentence: string, target: string): string {
-  const clauses = sentence.split('、');
-  if (clauses.length <= 1) return sentence;
+export function findWord(text: string, target: string, tokenizer: KuromojiTokenizer): number {
+  if (!target) return -1;
+  let first = text.indexOf(target);
+  if (first === -1) return -1;
 
-  const idx = clauses.findIndex(c => c.includes(target));
-  if (idx === -1) return sentence;
+  const boundaries = new Set([0]);
+  let offset = 0;
+  for (const token of tokenizer.tokenize(text)) {
+    offset += token.surface_form.length;
+    boundaries.add(offset);
+  }
+  if (offset !== text.length) return first;
+
+  for (; first !== -1; first = text.indexOf(target, first + 1)) {
+    if (boundaries.has(first) && boundaries.has(first + target.length)) return first;
+  }
+  return -1;
+}
+
+/**
+ * For a long sentence, split on 、 and return the sub-sequence of clauses
+ * that contains the target word (at start, length long), expanding outward
+ * (before and after) to keep roughly equal context on each side while staying
+ * within MAX_CLAUSE_LEN. Also returns where the word starts in that clause.
+ */
+function extractClause(sentence: string, start: number, length: number): { clause: string; start: number } {
+  const clauses = sentence.split('、');
+  if (clauses.length <= 1) return { clause: sentence, start };
+
+  const clauseStarts: number[] = [];
+  let pos = 0;
+  for (const c of clauses) {
+    clauseStarts.push(pos);
+    pos += c.length + 1;
+  }
+  // A word that spans a 、 is in no one clause: keep the sentence whole.
+  const idx = clauses.findIndex((c, i) => start >= clauseStarts[i] && start + length <= clauseStarts[i] + c.length);
+  if (idx === -1) return { clause: sentence, start };
 
   let lo = idx, hi = idx;
   let beforeChars = 0, afterChars = 0;
@@ -62,7 +95,7 @@ function extractClause(sentence: string, target: string): string {
     }
   }
 
-  return clauses.slice(lo, hi + 1).join('、');
+  return { clause: clauses.slice(lo, hi + 1).join('、'), start: start - clauseStarts[lo] };
 }
 
 /**
@@ -73,7 +106,7 @@ function extractClause(sentence: string, target: string): string {
  * @param surface     Surface form of the word (as it appears in the text)
  * @param word        Canonical word (kanji form from dictionary)
  * @param sourceUrl   URL of the article
- * @param tokenizer   Kuromoji tokenizer, used to build the furigana-glossed HTML
+ * @param tokenizer   Kuromoji tokenizer: the word must be whole tokens, and it builds the furigana HTML
  * @param articleText Archived backup copy of the article's prose (may be empty)
  * @param maxCount    Maximum number of sentences to return
  */
@@ -96,26 +129,28 @@ export function findExamples(
   for (const sentence of sentences) {
     if (results.length >= maxCount) break;
 
-    const matchedTarget = targets.find(t => sentence.includes(t));
+    let matchedTarget = '';
+    let at = -1;
+    for (const t of targets) {
+      at = findWord(sentence, t, tokenizer);
+      if (at !== -1) { matchedTarget = t; break; }
+    }
     if (!matchedTarget) continue;
 
     // Extract a shorter clause centered on the target word if sentence is long
-    const clause = sentence.length > MAX_CLAUSE_LEN
-      ? extractClause(sentence, matchedTarget)
-      : sentence;
+    const { clause, start } = sentence.length > MAX_CLAUSE_LEN
+      ? extractClause(sentence, at, matchedTarget.length)
+      : { clause: sentence, start: at };
+    const end = start + matchedTarget.length;
 
     // Escape for safe HTML insertion (clause is plain text, not HTML)
-    const escapedClause = escapeHtml(clause);
-    const escapedTarget = escapeHtml(matchedTarget);
-
-    const markedHtml = escapedClause.replace(
-      escapedTarget,
-      `<mark>${escapedTarget}</mark>`
-    );
+    const markedHtml = escapeHtml(clause.slice(0, start))
+      + `<mark>${escapeHtml(matchedTarget)}</mark>`
+      + escapeHtml(clause.slice(end));
 
     results.push({
       markedHtml,
-      glossedHtml: annotateFurigana(clause, matchedTarget, tokenizer),
+      glossedHtml: annotateFurigana(clause, matchedTarget, tokenizer, start),
       plain: clause,
       sourceUrl: sourceUrl + '#:~:text=' + encodeURIComponent(matchedTarget),
       articleText,
@@ -140,9 +175,13 @@ function translateUrl(text: string): string {
  * in order, reconstruct the clause exactly — this lets us track each token's
  * character offsets and detect which one(s) overlap the target phrase.
  */
-export function annotateFurigana(clause: string, target: string, tokenizer: KuromojiTokenizer): string {
+export function annotateFurigana(
+  clause: string,
+  target: string,
+  tokenizer: KuromojiTokenizer,
+  targetStart = clause.indexOf(target)
+): string {
   const tokens = tokenizer.tokenize(clause);
-  const targetStart = clause.indexOf(target);
   const targetEnd = targetStart >= 0 ? targetStart + target.length : -1;
 
   let offset = 0;

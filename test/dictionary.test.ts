@@ -109,10 +109,25 @@ describe('lookupWord: results', () => {
     assert.equal((await drive(lookupWord('ねこ', 0)))?.word, '猫');
   });
 
-  it('falls back to the first result when nothing matches exactly', async () => {
+  it('returns null when nothing matches exactly', async () => {
+    // Jisho's fuzzy search answered the fragment フィ with フィルム.
+    install(() => jisho(entry({ japanese: [{ reading: 'フィルム' }] }), entry({ japanese: [{ reading: 'フィギュア' }] })));
+    const { lookupWord } = freshDictionary();
+    assert.equal(await drive(lookupWord('フィ', 0)), null);
+  });
+
+  it('caches a fuzzy-only answer as "no entry"', async () => {
+    install(() => jisho(entry({ japanese: [{ reading: 'フィルム' }] })));
+    const { lookupWord } = freshDictionary();
+    const stored = new Map<string, unknown>();
+    await drive(lookupWord('フィ', 0, { get: w => stored.get(w) as never, set: (w, r) => { stored.set(w, r); } }));
+    assert.equal(stored.get('フィ'), null);
+  });
+
+  it('matches a katakana word to a hiragana reading', async () => {
     install(() => jisho(entry({ japanese: [{ word: '子猫', reading: 'こねこ' }] }), entry()));
     const { lookupWord } = freshDictionary();
-    assert.equal((await drive(lookupWord('ネコ', 0)))?.word, '子猫');
+    assert.equal((await drive(lookupWord('ネコ', 0)))?.word, '猫');
   });
 
   it('uses the searched word for a kana-only entry', async () => {
@@ -323,7 +338,7 @@ describe('lookupWord: failures', () => {
     const { lookupWord } = freshDictionary();
     for (let i = 0; i < 4; i++) await drive(lookupWord(`f${i}`, 0));
     fail = false;
-    assert.ok(await drive(lookupWord('ok', 0)));
+    assert.ok(await drive(lookupWord('猫', 0)));
     fail = true;
     for (let i = 0; i < 4; i++) assert.equal(await drive(lookupWord(`g${i}`, 0)), null);
     assert.equal(m.calls.length, 9);

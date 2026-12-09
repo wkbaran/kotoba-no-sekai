@@ -250,6 +250,20 @@ describe('lookup cache', () => {
     assert.equal(db.lookupCache(365).get('ぬ'), null);
   });
 
+  it('drops answers cached before exact matching, once', () => {
+    db.lookupCache().set('フィ', { ...cat, word: 'フィ', reading: 'フィルム' });
+    db.close();
+    const conn = new Database(dbPath);
+    conn.pragma('user_version = 0');
+    conn.close();
+    db = new WordDatabase(dbPath);
+    assert.equal(db.lookupCache().get('フィ'), undefined, 'cleared on upgrade');
+    db.lookupCache().set('猫', cat);
+    db.close();
+    db = new WordDatabase(dbPath);
+    assert.deepEqual(db.lookupCache().get('猫'), cat, 'kept after that');
+  });
+
   it('adds the table to a database created before it existed', () => {
     db.close();
     const legacy = path.join(tmpDir(), 'legacy.db');

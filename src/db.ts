@@ -64,6 +64,14 @@ export class WordDatabase {
     if (!names.has('last_reviewed_at')) {
       this.db.exec(`ALTER TABLE seen_words ADD COLUMN last_reviewed_at TEXT`);
     }
+    // Version 1: lookups once fell back to Jisho's first result when nothing
+    // matched exactly, so the cache holds wrong answers (フィ as フィルム).
+    // They can't be told apart from good ones, so drop the lot once.
+    const version = this.db.pragma('user_version', { simple: true }) as number;
+    if (version < 1) {
+      this.db.exec(`DELETE FROM lookup_cache`);
+      this.db.pragma('user_version = 1');
+    }
   }
 
   /**
